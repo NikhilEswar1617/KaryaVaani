@@ -1,0 +1,193 @@
+// prisma/schema.prisma
+// KaryaVaani — Multilingual Voice-First AI Platform for India
+// PostgreSQL Database Schema with Prisma ORM
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// 1. User Account
+model User {
+  id           String          @id @default(uuid())
+  phone        String?         @unique
+  email        String?         @unique
+  name         String
+  passwordHash String?
+  city         String?         @default("India")
+  role         String          @default("citizen") // citizen, ally, admin
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  preferences   UserPreference?
+  conversations Conversation[]
+  requests      ServiceRequest[]
+  activities    DailyActivity[]
+  auditLogs     AuditLog[]
+
+  @@map("users")
+}
+
+// 2. User Accessibility & Voice Preferences
+model UserPreference {
+  id                String   @id @default(uuid())
+  userId            String   @unique
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  preferredLanguage String   @default("Hindi") // Hindi, English, Telugu, Tamil, Kannada, Malayalam, Bengali, Marathi
+  textScale         String   @default("normal") // normal, large, extra_large
+  highContrast      Boolean  @default(false)
+  alwaysReadAloud   Boolean  @default(true)
+  inputMode         String   @default("voice_first") // voice_first, hybrid, text
+  speechRate        Float    @default(0.95)
+  updatedAt         DateTime @updatedAt
+
+  @@map("user_preferences")
+}
+
+// 3. Service Categories (12 Universal Domains)
+model ServiceCategory {
+  id          String   @id @default(uuid())
+  slug        String   @unique // civic, health, kisan, education, business, legal, jobs, money, transit, utilities, knowledge, general
+  name        String
+  nameHi      String
+  icon        String
+  badge       String
+  description String
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  requests ServiceRequest[]
+
+  @@map("service_categories")
+}
+
+// 4. Voice & Chat Conversations
+model Conversation {
+  id             String         @id @default(uuid())
+  userId         String
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  domain         String         @default("general")
+  status         String         @default("active") // active, awaiting_clarification, draft_ready, completed, abandoned
+  language       String         @default("Hindi")
+  lastExtracted  Json?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  messages Message[]
+  requests ServiceRequest[]
+
+  @@map("conversations")
+}
+
+// 5. Chat Messages (Voice & Text)
+model Message {
+  id                String       @id @default(uuid())
+  conversationId    String
+  conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role              String       // user, assistant, system
+  content           String
+  audioUrl          String?
+  extractedEntities Json?
+  createdAt         DateTime     @default(now())
+
+  @@map("messages")
+}
+
+// 6. Real-World Service Requests
+model ServiceRequest {
+  id             String          @id @default(uuid())
+  trackingNumber String          @unique // e.g. BLR-9812
+  userId         String
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversationId String?
+  conversation   Conversation?   @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  categorySlug   String
+  category       ServiceCategory @relation(fields: [categorySlug], references: [slug])
+  title          String
+  description    String
+  location       String?
+  status         String          @default("submitted") // submitted, verified, processing, resolved, rejected
+  currentStage   Int             @default(1) // 1: Submitted, 2: Verified, 3: Dept Assigned, 4: Resolved
+  officialRef    String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  details       RequestDetail[]
+  confirmation  Confirmation?
+  statusHistory StatusHistory[]
+
+  @@map("service_requests")
+}
+
+// 7. Request Details Key-Value Attributes
+model RequestDetail {
+  id          String         @id @default(uuid())
+  requestId   String
+  request     ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  fieldName   String
+  fieldValue  String
+  isVerified  Boolean        @default(false)
+  createdAt   DateTime       @default(now())
+
+  @@map("request_details")
+}
+
+// 8. Explicit User Confirmation Record
+model Confirmation {
+  id                  String         @id @default(uuid())
+  requestId           String         @unique
+  request             ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  readAloudConfirmed  Boolean        @default(true)
+  explicitConsentGiven Boolean       @default(true)
+  voiceConsentProof   String?
+  confirmedAt         DateTime       @default(now())
+
+  @@map("confirmations")
+}
+
+// 9. 4-Stage Live Request Status History
+model StatusHistory {
+  id          String         @id @default(uuid())
+  requestId   String
+  request     ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  stageNumber Int
+  stageName   String
+  status      String         // completed, current, pending
+  note        String
+  timestamp   DateTime       @default(now())
+
+  @@map("status_histories")
+}
+
+// 10. Daily Activities / Tasks for Users
+model DailyActivity {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  titleHi   String
+  category  String
+  time      String
+  completed Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@map("daily_activities")
+}
+
+// 11. Security Audit Logs
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String
+  ipAddress String?
+  userAgent String?
+  details   Json?
+  timestamp DateTime @default(now())
+
+  @@map("audit_logs")
+}
